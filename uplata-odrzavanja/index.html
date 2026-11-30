@@ -152,16 +152,14 @@
     //  PODEŠAVANJA — izmenite samo ovaj deo
     // =====================================================================
     const CONFIG = {
-      // Naziv primaoca (do 70 znakova), npr. "Stambena zajednica Ulica 12, Beograd"
-      primalac: '',
-      // Tekući račun primaoca, npr. "160-0000000123456-78"
-      racun: '',
+      // Naziv primaoca (do 70 znakova)
+      primalac: 'Stambena zajednica Prizrenska 5-7 Zemun',
+      // Tekući račun primaoca (18 cifara ili sa crticama)
+      racun: '105000000339231533',
       // Šifra plaćanja: 289 = transakcije po nalogu građana
       sifraPlacanja: '289',
-      // Svrha plaćanja; na kraj se dodaje " - stan <broj>" (ukupno do 35 znakova)
-      svrha: 'Održavanje zgrade',
-      // Ako je broj stana samo cifre, upisati ga i kao poziv na broj (model 00)
-      stanKaoPozivNaBroj: true,
+      // Svrha plaćanja (do 35 znakova)
+      svrha: 'Zajednički troškovi',
     };
     // =====================================================================
 
@@ -227,8 +225,11 @@
     }
 
     // --- NBS IPS QR sadržaj (K:PR — nalog za prenos)
+    // Poziv na broj = broj stana (model 00). Model 00 dozvoljava samo cifre i
+    // crtice, pa se stan sa slovima (npr. 12A) umesto toga dopisuje u svrhu.
     function buildPayload(accountDigits, paras, stan) {
-      const svrha = clean(`${CONFIG.svrha} - stan ${stan}`).slice(0, 35);
+      const stanUPozivu = /^[0-9-]{1,10}$/.test(stan);
+      const svrha = clean(stanUPozivu ? CONFIG.svrha : `${CONFIG.svrha} - stan ${stan}`).slice(0, 35);
       const tags = [
         'K:PR',
         'V:01',
@@ -239,9 +240,7 @@
         `SF:${CONFIG.sifraPlacanja}`,
         `S:${svrha}`,
       ];
-      if (CONFIG.stanKaoPozivNaBroj && /^\d{1,10}$/.test(stan)) {
-        tags.push(`RO:00${stan}`);
-      }
+      if (stanUPozivu) tags.push(`RO:00${stan}`);
       return tags.join('|');
     }
 
