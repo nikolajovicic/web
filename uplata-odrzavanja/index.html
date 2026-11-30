@@ -225,11 +225,8 @@
     }
 
     // --- NBS IPS QR sadržaj (K:PR — nalog za prenos)
-    // Poziv na broj = broj stana (model 00). Model 00 dozvoljava samo cifre i
-    // crtice, pa se stan sa slovima (npr. 12A) umesto toga dopisuje u svrhu.
+    // Poziv na broj = broj stana, tačno kako je unet (model 00), npr. RO:00A01
     function buildPayload(accountDigits, paras, stan) {
-      const stanUPozivu = /^[0-9-]{1,10}$/.test(stan);
-      const svrha = clean(stanUPozivu ? CONFIG.svrha : `${CONFIG.svrha} - stan ${stan}`).slice(0, 35);
       const tags = [
         'K:PR',
         'V:01',
@@ -238,9 +235,9 @@
         `N:${clean(CONFIG.primalac).slice(0, 70)}`,
         `I:RSD${amountForQr(paras)}`,
         `SF:${CONFIG.sifraPlacanja}`,
-        `S:${svrha}`,
+        `S:${clean(CONFIG.svrha).slice(0, 35)}`,
+        `RO:00${stan}`,
       ];
-      if (stanUPozivu) tags.push(`RO:00${stan}`);
       return tags.join('|');
     }
 
