@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uplata održavanja zgrade</title>
+  <meta name="description" content="Generisanje NBS IPS QR koda za uplatu održavanja zgrade">
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --text: #1b1f24;
+      --muted: #5f6b7a;
+      --border: #d5dae1;
+      --accent: #0b5fff;
+      --accent-text: #ffffff;
+      --error: #c62828;
+      --error-bg: #fdecea;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111418;
+        --card: #1b2027;
+        --text: #e8ebef;
+        --muted: #9aa5b3;
+        --border: #333b46;
+        --accent: #4c8dff;
+        --accent-text: #ffffff;
+        --error: #ff8a80;
+        --error-bg: #3a1d1d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    main { max-width: 440px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 1.4rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 20px; font-size: .95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .field { margin-bottom: 16px; }
+    .hint { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+    input {
+      width: 100%;
+      font-size: 1.15rem;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .amount-wrap { position: relative; }
+    .amount-wrap span {
+      position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+      color: var(--muted); font-weight: 600; pointer-events: none;
+    }
+    .amount-wrap input { padding-right: 56px; }
+    button {
+      width: 100%;
+      font-size: 1.05rem;
+      font-weight: 600;
+      padding: 13px;
+      border-radius: 10px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
+      cursor: pointer;
+    }
+    button.secondary { background: transparent; color: var(--accent); }
+    .error {
+      background: var(--error-bg);
+      color: var(--error);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      font-size: .95rem;
+    }
+    .recipient { font-size: .9rem; color: var(--muted); margin-bottom: 16px; }
+    .recipient strong { color: var(--text); font-weight: 600; }
+    #result { margin-top: 20px; text-align: center; }
+    #result img {
+      width: 100%;
+      max-width: 360px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+    .actions { display: grid; gap: 10px; margin-top: 14px; }
+    details { margin-top: 14px; text-align: left; font-size: .85rem; color: var(--muted); }
+    details pre { white-space: pre-wrap; word-break: break-all; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Uplata održavanja zgrade</h1>
+    <p class="sub">Unesite iznos i broj stana, pa skenirajte QR kod u m-banking aplikaciji.</p>
+
+    <div class="card">
+      <div id="configError" class="error" hidden></div>
+
+      <div class="recipient" id="recipient"></div>
+
+      <form id="form" novalidate>
+        <div class="field">
+          <label for="iznos">Iznos</label>
+          <div class="amount-wrap">
+            <input id="iznos" name="iznos" inputmode="decimal" autocomplete="off" placeholder="npr. 3500" required>
+            <span>RSD</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="stan">Broj stana</label>
+          <input id="stan" name="stan" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="npr. 12 ili 12A" required>
+          <div class="hint">Do 10 znakova: slova, brojevi, „-“ i „/“.</div>
+        </div>
+
+        <div id="formError" class="error" hidden></div>
+
+        <button type="submit">Napravi QR kod</button>
+      </form>
+
+      <div id="result" hidden>
+        <img id="qrImage" alt="NBS IPS QR kod za uplatu">
+        <div class="actions">
+          <button type="button" id="download">Preuzmi sliku</button>
+          <button type="button" id="share" class="secondary" hidden>Podeli / sačuvaj</button>
+        </div>
+        <details>
+          <summary>Podaci u QR kodu</summary>
+          <pre id="payload"></pre>
+        </details>
+      </div>
+    </div>
+  </main>
+
+  <script src="vendor/qrcode.js"></script>
+  <script>
+    // =====================================================================
+    //  PODEŠAVANJA — izmenite samo ovaj deo
+    // =====================================================================
+    const CONFIG = {
+      // Naziv primaoca (do 70 znakova), npr. "Stambena zajednica Ulica 12, Beograd"
+      primalac: '',
+      // Tekući račun primaoca, npr. "160-0000000123456-78"
+      racun: '',
+      // Šifra plaćanja: 289 = transakcije po nalogu građana
+      sifraPlacanja: '289',
+      // Svrha plaćanja; na kraj se dodaje " - stan <broj>" (ukupno do 35 znakova)
+      svrha: 'Održavanje zgrade',
+      // Ako je broj stana samo cifre, upisati ga i kao poziv na broj (model 00)
+      stanKaoPozivNaBroj: true,
+    };
+    // =====================================================================
+
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+
+    const $ = (id) => document.getElementById(id);
+
+    // --- Račun: "160-123456-78" -> 18 cifara sa proverom kontrolnog broja (mod 97)
+    function normalizeAccount(input) {
+      const s = String(input).trim();
+      let digits;
+      const parts = s.split('-');
+      if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
+        if (parts[0].length !== 3 || parts[2].length !== 2 || parts[1].length > 13) return null;
+        digits = parts[0] + parts[1].padStart(13, '0') + parts[2];
+      } else if (/^\d{18}$/.test(s)) {
+        digits = s;
+      } else {
+        return null;
+      }
+      const base = BigInt(digits.slice(0, 16));
+      const control = 98n - ((base * 100n) % 97n);
+      if (Number(control) !== Number(digits.slice(16))) return null;
+      return digits;
+    }
+
+    function formatAccount(d) {
+      return `${d.slice(0, 3)}-${d.slice(3, 16).replace(/^0+/, '')}-${d.slice(16)}`;
+    }
+
+    // --- Iznos: prihvata "3500", "3.500,00", "3500.5", "3 500" -> broj u parama
+    function parseAmount(input) {
+      let s = String(input).trim().replace(/\s|RSD|din\.?/gi, '');
+      if (!s) return null;
+      const lastComma = s.lastIndexOf(',');
+      const lastDot = s.lastIndexOf('.');
+      const decPos = Math.max(lastComma, lastDot);
+      let intPart = s, decPart = '';
+      if (decPos !== -1 && s.length - decPos - 1 <= 2) {
+        intPart = s.slice(0, decPos);
+        decPart = s.slice(decPos + 1);
+      }
+      intPart = intPart.replace(/[.,]/g, '');
+      if (!/^\d+$/.test(intPart) || !/^\d{0,2}$/.test(decPart)) return null;
+      const paras = BigInt(intPart) * 100n + BigInt((decPart + '00').slice(0, 2));
+      if (paras <= 0n || paras > 99999999999999n) return null;
+      return paras;
+    }
+
+    function amountForQr(paras) {
+      const p = paras.toString().padStart(3, '0');
+      return `${p.slice(0, -2)},${p.slice(-2)}`;
+    }
+
+    function amountForDisplay(paras) {
+      const p = paras.toString().padStart(3, '0');
+      const int = p.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      return `${int},${p.slice(-2)}`;
+    }
+
+    function clean(s) {
+      return String(s).replace(/[|\r\n]/g, ' ').trim();
+    }
+
+    // --- NBS IPS QR sadržaj (K:PR — nalog za prenos)
+    function buildPayload(accountDigits, paras, stan) {
+      const svrha = clean(`${CONFIG.svrha} - stan ${stan}`).slice(0, 35);
+      const tags = [
+        'K:PR',
+        'V:01',
+        'C:1',
+        `R:${accountDigits}`,
+        `N:${clean(CONFIG.primalac).slice(0, 70)}`,
+        `I:RSD${amountForQr(paras)}`,
+        `SF:${CONFIG.sifraPlacanja}`,
+        `S:${svrha}`,
+      ];
+      if (CONFIG.stanKaoPozivNaBroj && /^\d{1,10}$/.test(stan)) {
+        tags.push(`RO:00${stan}`);
+      }
+      return tags.join('|');
+    }
+
+    function today() {
+      const d = new Date();
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      return { dd, mm, yyyy: String(d.getFullYear()) };
+    }
+
+    // --- Slika: QR kod + kratak opis ispod, na beloj pozadini
+    function renderImage(payload, stan, paras) {
+      const qr = qrcode(0, 'M');
+      qr.addData(payload, 'Byte');
+      qr.make();
+
+      const count = qr.getModuleCount();
+      const cell = Math.max(8, Math.floor(720 / count));
+      const quiet = cell * 4;
+      const qrSize = count * cell + quiet * 2;
+      const pad = 40;
+      const width = qrSize + pad * 2;
+      const textBlock = 190;
+      const height = pad + qrSize + textBlock;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.fillStyle = '#000000';
+      const ox = pad + quiet, oy = pad + quiet;
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+        }
+      }
+
+      const { dd, mm, yyyy } = today();
+      const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      let y = pad + qrSize + 30;
+      ctx.fillStyle = '#000000';
+      ctx.font = `700 52px ${font}`;
+      ctx.fillText(`${amountForDisplay(paras)} RSD`, width / 2, y + 24);
+      y += 80;
+      ctx.font = `600 34px ${font}`;
+      ctx.fillText(`Stan ${stan}  ·  ${dd}.${mm}.${yyyy}.`, width / 2, y);
+      y += 46;
+      ctx.fillStyle = '#555555';
+      ctx.font = `400 26px ${font}`;
+      ctx.fillText(fitText(ctx, CONFIG.primalac, width - pad * 2), width / 2, y);
+
+      return canvas;
+    }
+
+    function fitText(ctx, text, maxWidth) {
+      if (ctx.measureText(text).width <= maxWidth) return text;
+      let t = text;
+      while (t.length > 1 && ctx.measureText(t + '…').width > maxWidth) t = t.slice(0, -1);
+      return t + '…';
+    }
+
+    function fileName(stan) {
+      const { dd, mm, yyyy } = today();
+      const safe = stan.replace(/[^0-9A-Za-zČĆŽŠĐčćžšđ_-]/g, '_');
+      return `${safe}-${dd}${mm}${yyyy}.png`;
+    }
+
+    function showError(el, msg) {
+      el.textContent = msg;
+      el.hidden = !msg;
+    }
+
+    // --- Inicijalizacija
+    const account = normalizeAccount(CONFIG.racun);
+    const configProblems = [];
+    if (!account) configProblems.push('broj računa primaoca nije ispravan ili nije unet');
+    if (!clean(CONFIG.primalac)) configProblems.push('naziv primaoca nije unet');
+    if (!/^\d{3}$/.test(CONFIG.sifraPlacanja)) configProblems.push('šifra plaćanja mora imati 3 cifre');
+
+    if (configProblems.length) {
+      showError($('configError'), 'Aplikacija nije podešena: ' + configProblems.join('; ') + '.');
+      $('form').querySelector('button').disabled = true;
+    } else {
+      $('recipient').innerHTML =
+        `Primalac: <strong></strong><br>Račun: <strong></strong>`;
+      const strongs = $('recipient').querySelectorAll('strong');
+      strongs[0].textContent = CONFIG.primalac;
+      strongs[1].textContent = formatAccount(account);
+    }
+
+    // Popunjavanje iz linka (?iznos=3500&stan=12) ili poslednjeg unosa
+    const params = new URLSearchParams(location.search);
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('uplata-odrzavanja') || '{}'); } catch (e) {}
+    $('iznos').value = params.get('iznos') || saved.iznos || '';
+    $('stan').value = (params.get('stan') || saved.stan || '').slice(0, 10);
+
+    let currentBlob = null;
+    let currentName = '';
+
+    $('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (configProblems.length) return;
+      showError($('formError'), '');
+
+      const paras = parseAmount($('iznos').value);
+      const stan = $('stan').value.trim().toUpperCase();
+
+      if (paras === null) {
+        showError($('formError'), 'Unesite ispravan iznos veći od nule (npr. 3500 ili 3500,50).');
+        $('iznos').focus();
+        return;
+      }
+      if (!/^[0-9A-Za-zČĆŽŠĐčćžšđ/-]{1,10}$/.test(stan)) {
+        showError($('formError'), 'Broj stana: 1–10 znakova, samo slova, brojevi, „-“ i „/“.');
+        $('stan').focus();
+        return;
+      }
+
+      try {
+        localStorage.setItem('uplata-odrzavanja', JSON.stringify({ iznos: $('iznos').value, stan }));
+      } catch (e) {}
+
+      const payload = buildPayload(account, paras, stan);
+      const canvas = renderImage(payload, stan, paras);
+      $('qrImage').src = canvas.toDataURL('image/png');
+      $('payload').textContent = payload;
+      $('result').hidden = false;
+      currentName = fileName(stan);
+      currentBlob = null;
+      canvas.toBlob((blob) => {
+        currentBlob = blob;
+        const file = new File([blob], currentName, { type: 'image/png' });
+        $('share').hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+      }, 'image/png');
+      $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    $('download').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = $('qrImage').src;
+      a.download = currentName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
+    $('share').addEventListener('click', async () => {
+      if (!currentBlob) return;
+      const file = new File([currentBlob], currentName, { type: 'image/png' });
+      try {
+        await navigator.share({ files: [file], title: 'Uplata održavanja' });
+      } catch (e) { /* korisnik je odustao */ }
+    });
+  </script>
+</body>
+</html>
